@@ -1,0 +1,81 @@
+{
+  "as_of": "2026-06-30",
+  "grain": "One row in `invoices` is one supplier invoice.",
+  "metrics": {
+    "net_spend": {
+      "label": "Net spend",
+      "definition": "Invoice amount before discounts, minus credit notes.",
+      "sql": "SUM(i.gross_amount - i.credit_note)",
+      "unit": "usd",
+      "synonyms": ["net spend", "spend", "spent", "spending"]
+    },
+    "invoice_count": {
+      "label": "Invoice count",
+      "definition": "Number of invoices, counted by invoice date.",
+      "sql": "COUNT(*)",
+      "unit": "count",
+      "synonyms": ["how many invoices", "number of invoices", "invoice count", "count of invoices"]
+    },
+    "late_invoices": {
+      "label": "Late invoices",
+      "definition": "Invoices paid after the contract due date, or still unpaid and past that date. The system due date is not used.",
+      "sql": "SUM(CASE WHEN COALESCE(i.paid_date, :as_of) > i.contract_due_date THEN 1 ELSE 0 END)",
+      "unit": "count",
+      "synonyms": ["late invoices", "invoices were late", "invoices are late", "overdue invoices", "paid late", "past due"]
+    },
+    "late_rate": {
+      "label": "Late rate",
+      "definition": "Late invoices divided by all invoices.",
+      "sql": "1.0 * SUM(CASE WHEN COALESCE(i.paid_date, :as_of) > i.contract_due_date THEN 1 ELSE 0 END) / COUNT(*)",
+      "unit": "percent",
+      "synonyms": ["late rate", "percentage of invoices late", "share of invoices late", "percent of invoices were late", "share of invoices were late"]
+    },
+    "discount_offered": {
+      "label": "Discount offered",
+      "definition": "Early-payment discount written on the invoice, whether or not we used it.",
+      "sql": "SUM(i.discount_offered)",
+      "unit": "usd",
+      "synonyms": ["discount offered", "discounts offered", "discounts were offered", "discount was offered", "available discount", "available discounts"]
+    },
+    "discount_taken": {
+      "label": "Discount taken",
+      "definition": "Early-payment discount actually deducted when the invoice was paid.",
+      "sql": "SUM(i.discount_taken)",
+      "unit": "usd",
+      "synonyms": ["discount taken", "discounts taken", "discount did we take", "discounts did we take", "discount captured", "discounts captured", "discount did we capture"]
+    },
+    "discount_missed": {
+      "label": "Discount missed",
+      "definition": "Discount offered minus discount taken, for paid invoices only. An unpaid invoice is not counted as missed.",
+      "sql": "SUM(CASE WHEN i.paid_date IS NOT NULL THEN i.discount_offered - i.discount_taken ELSE 0 END)",
+      "unit": "usd",
+      "synonyms": ["discount missed", "discounts missed", "discount did we miss", "discounts did we miss", "discount did we lose", "missed discount", "missed discounts", "lost discounts"]
+    },
+    "outstanding": {
+      "label": "Outstanding balance",
+      "definition": "Net amount of invoices not yet paid on the data date.",
+      "sql": "SUM(CASE WHEN i.paid_date IS NULL THEN i.gross_amount - i.credit_note ELSE 0 END)",
+      "unit": "usd",
+      "synonyms": ["outstanding", "unpaid balance", "still owe", "not yet paid", "unpaid amount"]
+    },
+    "days_to_pay": {
+      "label": "Average days to pay",
+      "definition": "Average days from invoice date to payment date, for paid invoices only.",
+      "sql": "AVG(CASE WHEN i.paid_date IS NOT NULL THEN julianday(i.paid_date) - julianday(i.invoice_date) END)",
+      "unit": "days",
+      "synonyms": ["days to pay", "how long do we take to pay", "how long does it take to pay", "time to pay", "payment time"]
+    }
+  },
+  "dimensions": {
+    "supplier": {"sql": "s.name", "words": ["supplier", "suppliers", "vendor", "vendors"]},
+    "region": {"sql": "s.region", "words": ["region", "regions"]},
+    "category": {"sql": "i.category", "words": ["category", "categories"]},
+    "month": {"sql": "substr(i.invoice_date, 1, 7)", "words": ["month", "months", "monthly"]}
+  },
+  "ambiguous": {
+    "discount": {
+      "options": ["discount_offered", "discount_taken", "discount_missed"],
+      "question": "Which discount do you mean: offered, taken or missed? They are different numbers."
+    }
+  }
+}
