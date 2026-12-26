@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finance agent that asks before it guesses</title>
+<style>
+:root{--ink:#16231f;--soft:#52635d;--paper:#f3f6f3;--sheet:#fff;--rule:#cfd9d3;--go:#0b5d48;--ask:#8a5200;--no:#a1322a;color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.55 Georgia,"Times New Roman",serif}
+main{max-width:720px;margin:0 auto;padding:40px 20px 64px}
+h1{font-size:clamp(28px,6vw,42px);line-height:1.12;margin:0 0 12px;text-wrap:balance}
+p{margin:0 0 16px}.soft{color:var(--soft)}
+form{display:flex;gap:8px;margin:28px 0 12px}
+input,button{font:inherit}
+input{flex:1;min-width:0;padding:12px 14px;border:1px solid var(--ink);background:var(--sheet);color:var(--ink);border-radius:3px}
+form button{padding:12px 20px;border:0;background:var(--go);color:#fff;border-radius:3px;cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid #6fb59f;outline-offset:2px}
+#examples{display:flex;flex-wrap:wrap;gap:8px}
+#examples button,#options button{font-size:15px;padding:8px 12px;background:none;border:1px solid var(--rule);border-radius:3px;color:var(--ink);cursor:pointer;text-align:left}
+#examples button:hover:enabled,#options button:hover{border-color:var(--go)}
+#sheet{background:var(--sheet);border:1px solid var(--rule);border-top:4px solid var(--soft);margin:28px 0;padding:22px;min-height:150px}
+#sheet.answer{border-top-color:var(--go)}#sheet.clarify{border-top-color:var(--ask)}#sheet.refuse{border-top-color:var(--no)}
+#kind{font-weight:bold;margin:0 0 6px}
+.clarify #kind{color:var(--ask)}.refuse #kind{color:var(--no)}.answer #kind{color:var(--go)}
+#figure{font-size:clamp(24px,6vw,34px);line-height:1.2;margin:0 0 12px;overflow-wrap:anywhere}
+.clarify #figure,.refuse #figure{font-size:20px;line-height:1.4}
+table{border-collapse:collapse;width:100%;margin:0 0 14px;font-variant-numeric:tabular-nums}
+td{border-top:1px solid var(--rule);padding:7px 0}td+td{text-align:right}
+pre{background:var(--paper);padding:12px;overflow-x:auto;font:13px/1.5 ui-monospace,Consolas,monospace;margin:10px 0 0}
+#options{display:flex;flex-wrap:wrap;gap:8px}
+a{color:var(--go)}
+</style>
+</head>
+<body>
+<main>
+<h1>Finance agent that asks before it guesses</h1>
+<p>Ask about 1,200 made-up supplier invoices, January 2025 to June 2026. Every number comes with its meaning and its SQL.</p>
+<form id="form"><input id="q" aria-label="Your question" placeholder="How many invoices were late in 2025?" autocomplete="off"><button id="go" disabled>Ask</button></form>
+<div id="examples"></div>
+<section id="sheet" aria-live="polite"><p id="kind">Loading</p><p id="figure"></p><div id="more"><p class="soft">Starting Python in your browser. The first visit can take a few seconds.</p></div></section>
+<p class="soft">It uses simple rules, not a language model, so it knows a limited set of wordings and will say when it doesn't follow. Your questions stay in your browser. <a href="https://github.com/RakeshRMaasti/finance-agent">Read the code and the test results</a>.</p>
+</main>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.28.3/full/pyodide.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const examples=["How many invoices were late in 2025?","What was our discount in Q1 2026?","Top 3 suppliers by spend in 2025","Spend since March 2026","What will we spend next quarter?"];
+const names={answer:"Answer",clarify:"It needs to ask you",refuse:"It won't guess"};
+const words={discount_offered:"Discount offered",discount_taken:"Discount taken",discount_missed:"Discount missed"};
+let ask,last="";
+const el=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e};
+for(const x of examples){const b=el("button",x);b.disabled=true;b.onclick=()=>run(x);$("examples").append(b)}
+function run(question){
+  if(!ask||!question.trim())return;
+  last=question;$("q").value=question;
+  const r=JSON.parse(ask(question)),more=$("more");
+  $("sheet").className=r.kind;$("kind").textContent=names[r.kind];
+  const lines=r.text.split("\n");$("figure").textContent=lines[0];more.replaceChildren();
+  if(r.kind==="answer"){
+    if(lines.length>2){const t=el("table");for(const l of lines.slice(1,-1)){const i=l.lastIndexOf(": "),tr=el("tr");tr.append(el("td",l.slice(0,i)),el("td",l.slice(i+2)));t.append(tr)}more.append(t)}
+    more.append(el("p","What it means: "+r.definition),Object.assign(el("p",lines.at(-1)),{className:"soft"}));
+    const d=el("details");d.append(el("summary","Show the SQL"),el("pre",r.sql+"\n\n"+JSON.stringify(r.params)));more.append(d);
+  }else if(r.options.length){
+    const box=el("div");box.id="options";
+    for(const o of r.options){const b=el("button",words[o]||o);b.onclick=()=>run(words[o]?last.replace(/discounts?/i,words[o].toLowerCase()):last.replace(/[?.!\s]*$/," "+o));box.append(b)}
+    more.append(box);
+  }
+}
+$("form").onsubmit=e=>{e.preventDefault();run($("q").value||examples[0])};
+(async()=>{
+  try{
+    const py=await loadPyodide();await py.loadPackage("sqlite3");
+    py.FS.mkdir("/home/pyodide/ledger_agent");
+    for(const f of ["__init__.py","agent.py","data.py","plan.py","planner.py","definitions.json"]){
+      const r=await fetch("ledger_agent/"+f);if(!r.ok)throw Error(f+" "+r.status);
+      py.FS.writeFile("/home/pyodide/ledger_agent/"+f,await r.text());
+    }
+    ask=py.runPython(`
+import json
+from dataclasses import asdict
+from ledger_agent import Agent, build_database
+_agent = Agent(build_database())
+lambda question: json.dumps(asdict(_agent.ask(question)))
+`);
+    document.querySelectorAll("button").forEach(b=>b.disabled=false);
+    run(examples[0]);
+  }catch(err){
+    $("kind").textContent="The demo didn't load";
+    $("more").replaceChildren(el("p","Please check your connection and reload. You can also run it with Python using the steps on GitHub."));console.error(err);
+  }
+})();
+</script>
+</body>
+</html>
